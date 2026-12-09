@@ -305,12 +305,12 @@ class FilesTest(Base):
             self.assertEqual((status, error["code"]), (400, "bad_file"))
 
     def test_cookies_open_the_users_folder(self):
-        sign, key = files.rsa_sha1_sign, files.signing_key
-        files.rsa_sha1_sign, files.signing_key = (lambda message, key: b"signature"), (lambda: None)
+        sign, key = files.rsa_sha256_sign, files.signing_key
+        files.rsa_sha256_sign, files.signing_key = (lambda message, key: b"signature"), (lambda: None)
         try:
             found = files.cookies("cars.example.com", OWNER, now=1000)
         finally:
-            files.rsa_sha1_sign, files.signing_key = sign, key
+            files.rsa_sha256_sign, files.signing_key = sign, key
         policy = found[0].split(";")[0].split("=", 1)[1].replace("-", "+").replace("_", "=").replace("~", "/")
         import base64
         statement = json.loads(base64.b64decode(policy))["Statement"][0]
