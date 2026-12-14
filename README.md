@@ -136,6 +136,7 @@ module "cars" {
 | `reset_delay_hours` | `0` | Hours after the first change that the demo is reset (`6` there); `0`: no reset |
 | `access_logs_bucket` | `""` | Bucket of the access logs (see [Access logs](#access-logs)) |
 | `files_key_from` | preview: its site | Stack whose CloudFront key signs the file cookies |
+| `site_backup` | `false` | Backups of the whole site to `<name>-backups-<account>` (see [Backups](#backups)) |
 | `file_max_bytes`, `reminder_schedule`, `reminder_schedule_timezone`, `reminder_lead_days`, `reminder_lead_km`, `releases_repository` | see `variables.tf` | Limits and the reminders |
 
 The zips of the functions are built at plan time in `.build/` of the root module, not of the module: a CI that carries what a plan makes to its apply leaves `.terraform/`, where a module fetched from git lives, behind.
@@ -215,6 +216,29 @@ curl -X POST -H "Authorization: Bearer cars_…" -H "Content-Type: application/j
   https://<site>/api/v1/cars/<car>/events
 ```
 
+## Backups
+
+With `site_backup = true` (production; the demo shows the section turned off) the module backs up the whole site to a bucket of its own, `<name>-backups-<account>` (`site-backup.tf`, encrypted with the AWS managed key `aws/s3`):
+
+- the DynamoDB table, every item as DynamoDB JSON;
+- the Cognito users with their attributes, groups and two-factor state, and the groups (Cognito gives no passwords and no authenticator secrets);
+- the users' files (receipts and photos under `files/`, as `files`): a file is copied only when no earlier backup has the same content under the same key, so a backup holds only what is new;
+- the SSM parameters under `/<name>/`, those of the module and those put by hand, with their SecureString values.
+
+The function `<name>-site-backup` (`lambda/site_backup.py`, the same in every module of this family) runs on the EventBridge Scheduler schedule `<name>-site-backup`, every day at 03:00 UTC at first. Administrators change it in Settings → Backups: on or off, every few hours, every day, every week or every month, the time and the time zone, how many days to keep the backups and how many of the newest to keep whatever their age. The function rewrites the schedule, and Terraform leaves its time alone. After each backup it deletes the old ones and the file copies no backup lists any more. The section lists the backups with their state and size, takes one at once ("Back up now") and deletes one.
+
+Each backup names the version of the module it was made by (the column Version of the section, `version` in `manifest.json`): put it back into that version or a newer one, whose code reads the older records. A backup is put back by hand with [`scripts/restore_backup.py`](scripts/restore_backup.py) (Python 3 with boto3, the credentials of an administrator of the account). It restores only what it is told to:
+
+```bash
+scripts/restore_backup.py --bucket <name>-backups-<account> --list
+scripts/restore_backup.py --bucket <name>-backups-<account> --backup latest --dry-run \
+  --table <name> --wipe --files files=<name>-files-<account> --ssm --pool <user pool id>
+```
+
+`--table` writes the items over those of the same key (`--wipe` first deletes those the backup does not have), `--files` copies back the files whose content differs, `--ssm` overwrites the parameters, `--pool` makes the users and groups that are missing (Cognito mails them a temporary password; `--suppress-invitations` does not) and leaves existing users alone. A restored user signs in with a new password and pairs the authenticator again.
+
+The bucket costs what it stores: the table and the users are kilobytes to megabytes, the files are stored once. A daily backup is a few seconds of Lambda.
+
 ## Access logs
 
 Off by default. With `access_logs_bucket` set (the repository variable `ACCESS_LOGS_BUCKET` in CI), `access-logs.tf` turns on the standard logs (v2) of CloudFront: CloudWatch delivers a gzipped JSON line per request from `us-east-1` to `cloudfront/<name>/<yyyy>/<MM>/<dd>/` of that bucket, at no charge for the delivery to S3. A line holds the date and time, the address and country of the viewer, the method, path, status, bytes, time taken, referrer, user agent, cache result and host. The files bucket also writes S3 server access logs there, under `s3/` partitioned by the date of the request.
@@ -268,6 +292,7 @@ The tests use no network: DynamoDB, S3, SES, SSM and Cognito are faked (`lambda/
 | `dynamodb.tf`, `s3.tf` | The table, the page and file buckets |
 | `cloudfront.tf`, `cloudfront/`, `dns.tf`, `frontend.tf`, `web/` | The distribution, the domain, the page, its statistics (`stats.js`), charts (`charts.js`), translations (`i18n.js`) and offline side (`sw.js`, `manifest.json`), icons (`favicon.svg`, and the PNGs of phones: `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`) |
 | `ses.tf` | The SES identity of `domain_name` for the reminders (production with `sender_address`) |
+| `site-backup.tf`, `lambda/site_backup.py`, `web/backups.js`, `web/backups.css`, `scripts/restore_backup.py` | The backups of the site (production with `backup`), their section of the settings and the restore |
 | `reset.tf`, `lambda/reset.py`, `seed/seed.json` | The reset of the demo and its examples |
 | `main.tf`, `terraform.tf`, `variables.tf`, `outputs.tf` | The module: its providers (`aws`, `aws.global`), inputs and outputs |
 | `demo/` | The public demo, a call of the module, and the moves of its state |

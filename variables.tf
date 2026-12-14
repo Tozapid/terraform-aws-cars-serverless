@@ -124,3 +124,9 @@ variable "totp_issuer" {
   default     = "Cars"
   description = "Name of the site in an authenticator app, for two-factor authentication."
 }
+
+variable "site_backup" {
+  type        = bool
+  default     = false
+  description = "Backups of the whole site to a bucket of the module, <name>-backups-<account>: the table, the users, the files and the SSM parameters under /<name>/ (site-backup.tf). How often, when and how long to keep them, the administrators set on the page (Settings → Backups). For production; the demo shows the settings turned off."
+}
