@@ -3470,6 +3470,9 @@
     // The password and two-factor authentication share one tab.
     const sections = [...(config.demo ? [] : [["security", t("security.title")]]),
       ["language", t("language.title")], ["mail", t("mail.title")], ["api", t("keys.title")], ["share", t("shares.title")], ["access", t(state.me.admin ? "access.titleAdmin" : "grants.title")]];
+    // Backups of the whole site (backups.js): administrators, where the
+    // module has them on, and in the demo turned off.
+    if (state.me.admin && (config.backup || config.demo) && window.SiteBackups) sections.push(["backups", window.SiteBackups.title(language)]);
     sections.push(["version", t("version.title")]);
     let current = sections.some(([key]) => key === section) ? section : sections[0][0];
     const body = el("div", { class: "settings-body" });
@@ -3509,7 +3512,15 @@
       else if (current === "share") showShares(body);
       else if (current === "access") showPeople(body);
       else if (current === "version") showVersion(body);
-      else {
+      else if (current === "backups") {
+        window.SiteBackups.render(body, {
+          apiBase: config.apiBase,
+          token: async () => (await currentSession()).getIdToken().getJwtToken(),
+          lang: language,
+          demo: Boolean(config.demo),
+          contents: config.backupContents || {},
+        });
+      } else {
         body.append(languagePicker(async (code) => {
           await saveLanguage(code);
           // Everything on screen is redrawn in the new language.
