@@ -89,23 +89,3 @@ resource "aws_lambda_function_event_invoke_config" "app" {
   function_name          = aws_lambda_function.app.function_name
   maximum_retry_attempts = 0
 }
-
-resource "aws_cloudwatch_event_rule" "daily" {
-  name                = "${local.name}-daily"
-  description         = "The reminders of ${local.name} that are due."
-  schedule_expression = var.reminder_schedule
-}
-
-resource "aws_cloudwatch_event_target" "daily" {
-  rule  = aws_cloudwatch_event_rule.daily.name
-  arn   = aws_lambda_function.app.arn
-  input = jsonencode({ action = "daily" })
-}
-
-resource "aws_lambda_permission" "daily" {
-  statement_id  = "AllowEventBridge-daily"
-  action        = "lambda:InvokeFunction"
-  function_name = aws_lambda_function.app.function_name
-  principal     = "events.amazonaws.com"
-  source_arn    = aws_cloudwatch_event_rule.daily.arn
-}

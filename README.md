@@ -49,7 +49,7 @@ flowchart LR
   B -->|sign in| COG[Cognito]
   B -->|presigned POST| FILES
   B -->|tiles| OSM[OpenStreetMap]
-  EB[EventBridge, daily] -->|reminders| L
+  EB[EventBridge Scheduler, daily] -->|reminders| L
   L <--> DB[(DynamoDB)]
   L -->|SendEmail| SES[SES]
   EB2[EventBridge Scheduler, demo only, after a change] --> R[Lambda: reset]
@@ -62,7 +62,7 @@ flowchart LR
 | API | API Gateway HTTP API with a Cognito JWT authorizer, Lambda `lambda/app.py` (Python, arm64); two routes without the authorizer for API keys and share links, checked by the Lambda |
 | Data | DynamoDB on demand, one table, a partition per user: cars, events, reminders, drafts, access given to other users, API keys, share links |
 | Files | a private S3 bucket under `files/<user>/`, uploaded by the browser through a presigned POST and served by CloudFront with signed cookies for that prefix only |
-| Reminders | EventBridge once a day (`reminder_schedule`) wakes the same Lambda, which mails each user the reminders that became due (production) |
+| Reminders | EventBridge Scheduler once a day (`reminder_schedule` in `reminder_schedule_timezone`, `schedules.tf`) wakes the same Lambda, which mails each user the reminders that became due (production) |
 | Demo reset | Lambda `lambda/reset.py`, a one-off EventBridge Scheduler schedule that the first change makes |
 
 ### Statistics
@@ -136,7 +136,7 @@ module "cars" {
 | `reset_delay_hours` | `0` | Hours after the first change that the demo is reset (`6` there); `0`: no reset |
 | `access_logs_bucket` | `""` | Bucket of the access logs (see [Access logs](#access-logs)) |
 | `files_key_from` | preview: its site | Stack whose CloudFront key signs the file cookies |
-| `file_max_bytes`, `reminder_schedule`, `reminder_lead_days`, `reminder_lead_km`, `releases_repository` | see `variables.tf` | Limits and the reminders |
+| `file_max_bytes`, `reminder_schedule`, `reminder_schedule_timezone`, `reminder_lead_days`, `reminder_lead_km`, `releases_repository` | see `variables.tf` | Limits and the reminders |
 
 The zips of the functions are built at plan time in `.build/` of the root module, not of the module: a CI that carries what a plan makes to its apply leaves `.terraform/`, where a module fetched from git lives, behind.
 
@@ -151,7 +151,7 @@ With a domain and `sender_address`, the module makes `domain_name` an SES identi
 ### What you need
 
 1. An S3 bucket for Terraform state (the S3 backend with the native lockfile, Terraform 1.10+).
-2. The GitHub OIDC provider in the AWS account and a role for this repository that trusts only jobs of the GitHub environment `demo`. Its permissions: everything named with the `name` prefix (`s3:*` on `arn:aws:s3:::cars-serverless-*`, the table, functions, roles with `iam:PassRole`, log groups, SSM parameters, EventBridge rules), API Gateway, Cognito and CloudFront (their ids are generated), log delivery for API access logs, and the state objects under the state key prefix. The demo needs no SES, ACM or Route 53; production adds them.
+2. The GitHub OIDC provider in the AWS account and a role for this repository that trusts only jobs of the GitHub environment `demo`. Its permissions: everything named with the `name` prefix (`s3:*` on `arn:aws:s3:::cars-serverless-*`, the table, functions, roles with `iam:PassRole`, log groups, SSM parameters, EventBridge rules, EventBridge Scheduler schedules and schedule groups), API Gateway, Cognito and CloudFront (their ids are generated), log delivery for API access logs, and the state objects under the state key prefix. The demo needs no SES, ACM or Route 53; production adds them.
 3. In the GitHub repository: the environment `demo`, and the variables `AWS_ROLE_ARN` (the role) and `TF_STATE_BUCKET` (the state bucket). There are no secrets. Optionally `ACCESS_LOGS_BUCKET`: the CI passes it as `access_logs_bucket`, and the CloudFront access logs of the site go there (see [Access logs](#access-logs)); the role then also needs log delivery in `us-east-1` (`logs:PutDeliverySource`, `PutDeliveryDestination`, `CreateDelivery` and their `Get`/`Delete`/`Describe` on names with the prefix) and `s3:GetBucketPolicy` on that bucket.
 
 ### GitHub Actions

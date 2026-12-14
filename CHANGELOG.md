@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.7.0
+
+### Changed
+
+- The daily job runs on a schedule of EventBridge Scheduler (`schedules.tf`: the group `<name>`, the role `<name>-scheduler`) instead of a scheduled EventBridge rule, which AWS now calls legacy. The next apply deletes the rule `<name>-daily` and makes a schedule of the same name. A deploy role needs `scheduler:*Schedule*` on `schedule/<name>*` and `schedule-group/<name>*` (see README).
+
+### Added
+
+- `reminder_schedule_timezone`: the time zone of `reminder_schedule`, such as `Europe/Berlin`, so that the mails keep their hour across daylight saving time. `UTC` by default, as before.
+
 ## v0.6.4
 
 ### Security
