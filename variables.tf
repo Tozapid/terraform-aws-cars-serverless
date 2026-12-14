@@ -64,7 +64,13 @@ variable "sender_address" {
 variable "reminder_schedule" {
   type        = string
   default     = "cron(0 6 * * ? *)"
-  description = "When the daily job looks for reminders that are due (EventBridge, UTC) and mails them."
+  description = "When the daily job looks for reminders that are due and mails them: an EventBridge Scheduler expression, in reminder_schedule_timezone."
+}
+
+variable "reminder_schedule_timezone" {
+  type        = string
+  default     = "UTC"
+  description = "Time zone of reminder_schedule, such as Europe/Berlin: the mails keep their hour across daylight saving time."
 }
 
 variable "reminder_lead_days" {
