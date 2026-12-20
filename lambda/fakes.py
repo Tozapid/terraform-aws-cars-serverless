@@ -106,7 +106,7 @@ class FakeTable:
 class FakeS3:
     def __init__(self):
         self.deleted = []
-        # Versions of the objects of the bucket, for the reset: (key, version).
+        # Versions of the objects of the bucket: (key, version).
         self.versions = []
 
     def generate_presigned_post(self, Bucket, Key, Fields, Conditions, ExpiresIn):
@@ -182,7 +182,7 @@ class FakeCognito:
     def admin_add_user_to_group(self, UserPoolId, Username, GroupName):
         self.groups[GroupName].add(Username)
 
-    # What the reset does to the demo user.
+    # What an administrator does to a user.
     def admin_enable_user(self, UserPoolId, Username):
         self.users[Username]["Enabled"] = True
 
