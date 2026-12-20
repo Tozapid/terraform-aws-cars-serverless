@@ -2,7 +2,7 @@
 
 A log of your cars, running serverless on AWS: every charge and refuel, service, expense and income of each car, with its receipts, photos and place, the statistics of what a car costs and burns, a map of where it all happened, and reminders of what is due — on the page and by mail.
 
-The repository is a Terraform module: a site is a module call pinned to a release tag (see [Use the module](#use-the-module)), and the public demo is one more, in [`demo/`](demo). Everything is AWS managed services: no servers, nothing running between page views and the daily look at the reminders, so an installation costs cents a month (see [Cost](#cost)).
+The repository is a Terraform module: a site is a module call pinned to a release tag (see [Use the module](#use-the-module)), and the public demo, in [`demo/`](demo), is its page as static files. Everything is AWS managed services: no servers, nothing running between page views and the daily look at the reminders, so an installation costs cents a month (see [Cost](#cost)).
 
 ## Why
 
@@ -16,9 +16,7 @@ The repository is a Terraform module: a site is a module call pinned to a releas
 
 **<https://d1idny8s5itdi6.cloudfront.net>**
 
-Sign in with `demo@example.com` / `Demo-Password-1` (the fields are filled in for you).
-
-The demo is English and made up: a Tesla Model 3, charged at home, at work and on the motorway, and a Volkswagen Touran that runs on gas and petrol, with two years of events around Berlin and their reminders. The demo has **no mail**: the reminders that are due show on the page only. Everything else works: add, change and delete cars, events, receipts and photos, the statistics, the charts and the map, reminders, the imports and the export, API keys and share links. The demo user is an administrator, so the users are there to look at; changing them is not. The demo is public and goes back to its initial state **six hours after the first change** (a demo nobody changes is not reset): the cars, events, files, API keys and share links are wiped, the examples of [`seed/seed.json`](seed/seed.json) are written again, dated back from the day of the reset so the demo always looks recent, the demo password is put back and any other user is deleted. Changing the password and two-factor authentication are hidden in the demo, so no visitor can lock the others out.
+The demo is **static files**: the real page of [`web/`](web) with no server behind it, so nothing has to wake up and no sign-in is asked. Add, change and delete cars, events, receipts and photos, look at the statistics, the charts and the map, set reminders, leave a draft and find it after a reload, make a share link and open it in this browser, give other users access, import and export a car, switch the language: the answers of the API are made in your browser ([`demo/web/api.js`](demo/web/api.js)) over the made-up examples of [`seed/seed.json`](seed/seed.json): a Tesla Model 3, a Volkswagen Touran that runs on gas and petrol, with two years of events around Berlin, and a Polo that another user shares. **No mail is sent**, the API keys open nothing, and the odometer that Home Assistant would give is made up. What you change stays in your browser; **Start over** at the bottom of the page brings the examples back. Every section of the settings is there to look at and click through: the password, two-factor authentication and the backups, the accounts of other users answer "Not available in the demo" to a change.
 
 ## Features
 
@@ -52,7 +50,6 @@ flowchart LR
   EB[EventBridge Scheduler, daily] -->|reminders| L
   L <--> DB[(DynamoDB)]
   L -->|SendEmail| SES[SES]
-  EB2[EventBridge Scheduler, demo only, after a change] --> R[Lambda: reset]
 ```
 
 | Part | Service |
@@ -63,7 +60,6 @@ flowchart LR
 | Data | DynamoDB on demand, one table, a partition per user: cars, events, reminders, drafts, access given to other users, API keys, share links |
 | Files | a private S3 bucket under `files/<user>/`, uploaded by the browser through a presigned POST and served by CloudFront with signed cookies for that prefix only |
 | Reminders | EventBridge Scheduler once a day (`reminder_schedule` in `reminder_schedule_timezone`, `schedules.tf`) wakes the same Lambda, which mails each user the reminders that became due (production) |
-| Demo reset | Lambda `lambda/reset.py`, a one-off EventBridge Scheduler schedule that the first change makes |
 
 ### Statistics
 
@@ -133,7 +129,6 @@ module "cars" {
 | `ses_identity` | `true` | The module makes `domain_name` the SES identity (`ses.tf`); `false` when the caller manages it |
 | `totp_issuer` | `Cars` | Name of the site in an authenticator app |
 | `demo` | `false` | Public demo: the sign-in published and filled in, no password change or two-factor authentication, read-only administration, no mails |
-| `reset_delay_hours` | `0` | Hours after the first change that the demo is reset (`6` there); `0`: no reset |
 | `access_logs_bucket` | `""` | Bucket of the access logs (see [Access logs](#access-logs)) |
 | `files_key_from` | preview: its site | Stack whose CloudFront key signs the file cookies |
 | `site_backup` | `false` | Backups of the whole site to `<name>-backups-<account>` (see [Backups](#backups)) |
@@ -145,7 +140,11 @@ With a domain and `sender_address`, the module makes `domain_name` an SES identi
 
 ### The demo
 
-[`demo/`](demo) is the root module of the public demo: the module from `../` with `demo = true`, the published sign-in, the reset six hours after a change and no domain, so it answers at its CloudFront address and touches no DNS; point-in-time recovery is off, and the buckets go with their content on `terraform destroy`.
+[`demo/`](demo) is the root module of the public demo, and it does **not** deploy the module: only a private bucket and a CloudFront distribution (`demo/site.tf`) at its CloudFront address. It serves `web/` as it is, with two changes: `index.html` loads `demo/web/kit.js` and `demo/web/api.js` in place of the Cognito library, and `config.js` carries the examples. `kit.js`, the same in every `*-serverless` module, stands in for the sign-in, answers `/api` and keeps the changes in the browser; `api.js` holds the rules of this API. **A change of the API that the page relies on goes into `demo/web/api.js` too.** No Lambda, API Gateway, Cognito or DynamoDB.
+
+The demo used to be the module itself. `demo/moved.tf` keeps its bucket and distribution, and so its address; the rest is destroyed. The CI refuses a plan that destroys a data bucket, the table or the user pool, so the first apply after this change is done by hand ([From a workstation](#from-a-workstation)).
+
+The module keeps the input `demo` for anyone who wants a public demo with a server; nothing resets its data.
 
 ## Deploy
 
@@ -159,7 +158,7 @@ With a domain and `sender_address`, the module makes `domain_name` an SES identi
 
 [`.github/workflows/terraform.yml`](.github/workflows/terraform.yml) only calls the shared workflow of [Tozapid/demo-ci-cd-skeleton](https://github.com/Tozapid/demo-ci-cd-skeleton), with `working_directory: demo`:
 
-- every push and pull request: `terraform fmt` and `terraform validate` of `demo/`, and with it of the module; the Lambda tests; the page's syntax check;
+- every push and pull request: `terraform fmt` and `terraform validate` of `demo/` and, through `tests/module/`, of the module; the Lambda tests; the page's syntax check;
 - pull requests from this repository: `terraform plan` in the environment `demo`;
 - a preview of a pull request, by hand: Run workflow with `preview` = its number deploys its last push once more as `cars-serverless-pr<number>`, with its own state, and comments the address on it. A preview signs file cookies with the CloudFront key of the main site (read from the SSM parameter `/cars-serverless/cloudfront-key-ids`), because an account holds at most ten CloudFront public keys; the main site has to be deployed first. The variable `files_key_from` changes where the key comes from. It is destroyed when the pull request is merged or closed, by hand (`destroy`), or by the daily sweep, which also takes those not deployed for a week;
 - a push to `main` or a manual run: plan and apply in the environment `demo`. The job stops if the plan would destroy or replace a bucket, the table or the user pool. A manual run from another branch deploys that branch over the same site until `main` is deployed again;
@@ -218,7 +217,7 @@ curl -X POST -H "Authorization: Bearer cars_…" -H "Content-Type: application/j
 
 ## Backups
 
-With `site_backup = true` (production; the demo shows the section turned off) the module backs up the whole site to a bucket of its own, `<name>-backups-<account>` (`site-backup.tf`, encrypted with the AWS managed key `aws/s3`):
+With `site_backup = true` (production; the demo shows the section with made-up backups) the module backs up the whole site to a bucket of its own, `<name>-backups-<account>` (`site-backup.tf`, encrypted with the AWS managed key `aws/s3`):
 
 - the DynamoDB table, every item as DynamoDB JSON;
 - the Cognito users with their attributes, groups and two-factor state, and the groups (Cognito gives no passwords and no authenticator secrets);
@@ -268,16 +267,16 @@ cd lambda && python3 -m unittest discover -v -p '*_test.py'
 for f in web/*.js cloudfront/*.js; do node --check "$f"; done
 ```
 
-The tests use no network: DynamoDB, S3, SES, SSM and Cognito are faked (`lambda/fakes.py`). The reset is tested end to end through the API: every example of `seed/seed.json` must pass the checks of the API.
+The tests use no network: DynamoDB, S3, SES, SSM and Cognito are faked (`lambda/fakes.py`). Every example of the static demo (`seed/seed.json`) must pass the checks of the API.
 
 ## Cost
 
 | Service | Test environment (demo) | Production, light use* |
 | --- | --- | --- |
-| Lambda, EventBridge, API Gateway, Cognito, CloudFront | free allowances | free allowances |
-| DynamoDB on demand, S3, CloudWatch Logs | a few cents | a few cents |
+| Lambda, EventBridge, API Gateway, Cognito, CloudFront | — | free allowances |
+| DynamoDB on demand, S3, CloudWatch Logs | — | a few cents |
 | SES | — | $0.10 per 1,000 messages |
-| **Total** | **cents a month** | **under $1 a month** |
+| **Total** | **under $0.01 a month** | **under $1 a month** |
 
 \* A handful of users and cars, a few events a day and receipts of a few megabytes. A WAF web ACL is left out on purpose: it alone would cost about $5–6 a month. Prices change; check the AWS pricing pages for your region.
 
@@ -296,9 +295,10 @@ The tests use no network: DynamoDB, S3, SES, SSM and Cognito are faked (`lambda/
 | `cloudfront.tf`, `cloudfront/`, `dns.tf`, `frontend.tf`, `web/` | The distribution, the domain, the page, its statistics (`stats.js`), charts (`charts.js`), translations (`i18n.js`) and offline side (`sw.js`, `manifest.json`), icons (`favicon.svg`, and the PNGs of phones: `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`) |
 | `ses.tf` | The SES identity of `domain_name` for the reminders (production with `sender_address`) |
 | `site-backup.tf`, `lambda/site_backup.py`, `web/backups.js`, `web/backups.css`, `scripts/restore_backup.py` | The backups of the site (production with `backup`), their section of the settings and the restore |
-| `reset.tf`, `lambda/reset.py`, `seed/seed.json` | The reset of the demo and its examples |
+| `seed/seed.json` | The examples of the static demo |
 | `main.tf`, `terraform.tf`, `variables.tf`, `outputs.tf` | The module: its providers (`aws`, `aws.global`), inputs and outputs |
-| `demo/` | The public demo, a call of the module, and the moves of its state |
+| `demo/` | The public demo: static files, with `demo/web/` in place of the API |
+| `tests/module/` | A call of the module for `terraform validate` in the CI |
 | `examples/production/` | A starting point for production |
 
 ## Limitations

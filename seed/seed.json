@@ -12,6 +12,16 @@
     "currency": "EUR",
     "notes": "Bought used at 41 200 km."
    },
+   "source": {
+    "kind": "ha",
+    "url": "https://home.example.com",
+    "entity": "sensor.model_3_odometer",
+    "unit": "auto",
+    "secret_set": true
+   },
+   "access": {
+    "alex@example.com": "read"
+   },
    "events": [
     {
      "kind": "refuel",
@@ -7710,6 +7720,411 @@
      "category": "Vehicle tax",
      "every": 1,
      "unit": "year"
+    }
+   ]
+  },
+  {
+   "owner": "alex@example.com",
+   "access": {
+    "demo@example.com": "write"
+   },
+   "car": {
+    "name": "Alex's Polo",
+    "make": "Volkswagen",
+    "model": "Polo 1.0 TSI",
+    "year": 2019,
+    "plate": "HB-AX 190",
+    "unit": "L",
+    "currency": "EUR",
+    "notes": "Alex shares this car with the demo user."
+   },
+   "reminders": [
+    {
+     "category": "Oil and filter",
+     "every": 1,
+     "unit": "year",
+     "km": 15000
+    },
+    {
+     "category": "Insurance",
+     "every": 1,
+     "unit": "year"
+    }
+   ],
+   "events": [
+    {
+     "kind": "refuel",
+     "days_ago": 360,
+     "time": "20:34",
+     "odometer": 30210,
+     "category": "Gas station Frankfurter Allee",
+     "quantity": 32.21,
+     "price": 1.652,
+     "amount": 53.21,
+     "fuel": "petrol",
+     "location": {
+      "lat": 52.5148,
+      "lon": 13.4702
+     }
+    },
+    {
+     "kind": "expense",
+     "days_ago": 352,
+     "time": "08:00",
+     "category": "Insurance",
+     "amount": 388.4
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 348,
+     "time": "13:26",
+     "odometer": 30747,
+     "category": "Gas station Seestrasse",
+     "quantity": 28.75,
+     "price": 1.727,
+     "amount": 49.65,
+     "fuel": "petrol",
+     "location": {
+      "lat": 52.5505,
+      "lon": 13.3601
+     }
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 336,
+     "time": "10:40",
+     "odometer": 31219,
+     "category": "Gas station Seestrasse",
+     "quantity": 35.16,
+     "price": 1.632,
+     "amount": 57.38,
+     "fuel": "petrol",
+     "location": {
+      "lat": 52.5505,
+      "lon": 13.3601
+     }
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 325,
+     "time": "20:08",
+     "odometer": 31820,
+     "category": "Gas station Seestrasse",
+     "quantity": 33.16,
+     "price": 1.825,
+     "amount": 60.52,
+     "fuel": "petrol",
+     "location": {
+      "lat": 52.5505,
+      "lon": 13.3601
+     }
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 310,
+     "time": "17:11",
+     "odometer": 32377,
+     "category": "Gas station Seestrasse",
+     "quantity": 35.03,
+     "price": 1.74,
+     "amount": 60.95,
+     "fuel": "petrol",
+     "location": {
+      "lat": 52.5505,
+      "lon": 13.3601
+     }
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 298,
+     "time": "08:36",
+     "odometer": 32976,
+     "category": "Gas station Seestrasse",
+     "quantity": 36.31,
+     "price": 1.698,
+     "amount": 61.65,
+     "fuel": "petrol",
+     "location": {
+      "lat": 52.5505,
+      "lon": 13.3601
+     }
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 287,
+     "time": "16:59",
+     "odometer": 33601,
+     "category": "Gas station Bremen Ring",
+     "quantity": 34.45,
+     "price": 1.732,
+     "amount": 59.67,
+     "fuel": "petrol",
+     "location": {
+      "lat": 53.0671,
+      "lon": 8.839
+     }
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 269,
+     "time": "16:19",
+     "odometer": 34175,
+     "category": "Gas station Frankfurter Allee",
+     "quantity": 31.23,
+     "price": 1.658,
+     "amount": 51.78,
+     "fuel": "petrol",
+     "location": {
+      "lat": 52.5148,
+      "lon": 13.4702
+     }
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 250,
+     "time": "08:32",
+     "odometer": 34704,
+     "category": "Gas station Frankfurter Allee",
+     "quantity": 32.47,
+     "price": 1.714,
+     "amount": 55.65,
+     "fuel": "petrol",
+     "location": {
+      "lat": 52.5148,
+      "lon": 13.4702
+     }
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 233,
+     "time": "17:04",
+     "odometer": 35232,
+     "category": "Gas station Seestrasse",
+     "quantity": 32.45,
+     "price": 1.816,
+     "amount": 58.93,
+     "fuel": "petrol",
+     "location": {
+      "lat": 52.5505,
+      "lon": 13.3601
+     }
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 214,
+     "time": "16:51",
+     "odometer": 35787,
+     "category": "Gas station Bremen Ring",
+     "quantity": 39.38,
+     "price": 1.686,
+     "amount": 66.39,
+     "fuel": "petrol",
+     "location": {
+      "lat": 53.0671,
+      "lon": 8.839
+     }
+    },
+    {
+     "kind": "service",
+     "days_ago": 201,
+     "time": "10:30",
+     "odometer": 34900,
+     "category": "Oil and filter",
+     "amount": 164.0
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 196,
+     "time": "07:46",
+     "odometer": 36420,
+     "category": "Gas station Frankfurter Allee",
+     "quantity": 29.22,
+     "price": 1.677,
+     "amount": 49.0,
+     "fuel": "petrol",
+     "location": {
+      "lat": 52.5148,
+      "lon": 13.4702
+     }
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 181,
+     "time": "13:56",
+     "odometer": 36924,
+     "category": "Gas station Seestrasse",
+     "quantity": 40.91,
+     "price": 1.793,
+     "amount": 73.35,
+     "fuel": "petrol",
+     "location": {
+      "lat": 52.5505,
+      "lon": 13.3601
+     }
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 165,
+     "time": "07:13",
+     "odometer": 37577,
+     "category": "Gas station Seestrasse",
+     "quantity": 34.0,
+     "price": 1.655,
+     "amount": 56.27,
+     "fuel": "petrol",
+     "location": {
+      "lat": 52.5505,
+      "lon": 13.3601
+     }
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 150,
+     "time": "09:28",
+     "odometer": 38128,
+     "category": "Gas station Frankfurter Allee",
+     "quantity": 31.22,
+     "price": 1.702,
+     "amount": 53.14,
+     "fuel": "petrol",
+     "location": {
+      "lat": 52.5148,
+      "lon": 13.4702
+     }
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 133,
+     "time": "18:26",
+     "odometer": 38660,
+     "category": "Gas station Bremen Ring",
+     "quantity": 39.48,
+     "price": 1.792,
+     "amount": 70.75,
+     "fuel": "petrol",
+     "location": {
+      "lat": 53.0671,
+      "lon": 8.839
+     }
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 117,
+     "time": "09:14",
+     "odometer": 39344,
+     "category": "Gas station Seestrasse",
+     "quantity": 32.95,
+     "price": 1.668,
+     "amount": 54.96,
+     "fuel": "petrol",
+     "location": {
+      "lat": 52.5505,
+      "lon": 13.3601
+     }
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 103,
+     "time": "09:26",
+     "odometer": 39870,
+     "category": "Gas station Seestrasse",
+     "quantity": 38.8,
+     "price": 1.658,
+     "amount": 64.33,
+     "fuel": "petrol",
+     "location": {
+      "lat": 52.5505,
+      "lon": 13.3601
+     }
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 84,
+     "time": "14:57",
+     "odometer": 40517,
+     "category": "Gas station Frankfurter Allee",
+     "quantity": 35.36,
+     "price": 1.82,
+     "amount": 64.36,
+     "fuel": "petrol",
+     "location": {
+      "lat": 52.5148,
+      "lon": 13.4702
+     }
+    },
+    {
+     "kind": "service",
+     "days_ago": 70,
+     "time": "09:15",
+     "category": "Tyre change",
+     "amount": 39.9
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 65,
+     "time": "10:04",
+     "odometer": 41109,
+     "category": "Gas station Frankfurter Allee",
+     "quantity": 33.19,
+     "price": 1.642,
+     "amount": 54.5,
+     "fuel": "petrol",
+     "location": {
+      "lat": 52.5148,
+      "lon": 13.4702
+     }
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 51,
+     "time": "16:09",
+     "odometer": 41667,
+     "category": "Gas station Seestrasse",
+     "quantity": 29.43,
+     "price": 1.746,
+     "amount": 51.38,
+     "fuel": "petrol",
+     "location": {
+      "lat": 52.5505,
+      "lon": 13.3601
+     }
+    },
+    {
+     "kind": "expense",
+     "days_ago": 44,
+     "time": "18:40",
+     "category": "Car wash",
+     "amount": 12.0
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 32,
+     "time": "09:40",
+     "odometer": 42142,
+     "category": "Gas station Bremen Ring",
+     "quantity": 32.73,
+     "price": 1.625,
+     "amount": 53.19,
+     "fuel": "petrol",
+     "location": {
+      "lat": 53.0671,
+      "lon": 8.839
+     }
+    },
+    {
+     "kind": "refuel",
+     "days_ago": 17,
+     "time": "14:29",
+     "odometer": 42727,
+     "category": "Gas station Seestrasse",
+     "quantity": 35.83,
+     "price": 1.72,
+     "amount": 61.63,
+     "fuel": "petrol",
+     "location": {
+      "lat": 52.5505,
+      "lon": 13.3601
+     }
     }
    ]
   }
