@@ -31,6 +31,7 @@ def addresses(ip):
 class FakeHomeAssistant:
     def __init__(self):
         self.state = {"state": "12345.6", "attributes": {"unit_of_measurement": "km"}, "last_updated": "2026-11-29T10:00:00.123+00:00"}
+        self.charge = {"state": "30.94", "attributes": {"unit_of_measurement": "kWh"}, "last_updated": "2026-11-29T10:00:00.123+00:00"}
         self.calls = []
 
     def __call__(self, req, timeout=None):
@@ -39,6 +40,8 @@ class FakeHomeAssistant:
             raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(self.forbidden))
         if req.get_header("Authorization") != "Bearer ha-token":
             raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, io.BytesIO(b"{}"))
+        if req.full_url.endswith("/api/states/sensor.model_y_energy_added"):
+            return io.BytesIO(json.dumps(self.charge).encode())
         if not req.full_url.endswith("/api/states/sensor.model_y_odometer"):
             raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b"{}"))
         return io.BytesIO(json.dumps(self.state).encode())
@@ -123,6 +126,26 @@ class SourcesTest(Base):
         self.call("PUT", f"/api/cars/{car['id']}/source", {**body, "token": "wrong"})
         self.assertEqual(self.call("GET", f"/api/cars/{car['id']}/odometer")[1]["detail"], "token refused")
 
+    def test_home_assistant_charge(self):
+        car = self.car()
+        body = {"kind": "ha", "url": "https://ha.example.com", "entity": "sensor.model_y_odometer", "token": "ha-token"}
+        charge = f"/api/cars/{car['id']}/charge"
+        self.assertEqual(self.call("GET", charge)[1]["code"], "no_source")
+        self.call("PUT", f"/api/cars/{car['id']}/source", body)
+        status, error = self.call("GET", charge)
+        self.assertEqual((status, error["code"]), (409, "no_charge_source"))
+        _, saved = self.call("PUT", f"/api/cars/{car['id']}/source", {**body, "charge_entity": "sensor.model_y_energy_added"})
+        self.assertEqual(saved["source"]["charge_entity"], "sensor.model_y_energy_added")
+        self.assertEqual(self.call("GET", charge), (200, {"kwh": 30.94, "at": "2026-11-29T10:00:00Z", "cached": False, "source": "ha"}))
+        self.ha.charge = {"state": "30940", "attributes": {"unit_of_measurement": "Wh"}}
+        self.assertEqual(self.call("GET", charge)[1]["kwh"], 30.94)
+        # The battery in % is not what was charged.
+        self.ha.charge = {"state": "40", "attributes": {"unit_of_measurement": "%"}}
+        status, error = self.call("GET", charge)
+        self.assertEqual((status, error["detail"]), (502, "not energy"))
+        status, error = self.call("PUT", f"/api/cars/{car['id']}/source", {**body, "charge_entity": "energy"})
+        self.assertEqual((status, error["detail"]), (400, "charge_entity"))
+
     def test_home_assistant_forbidden(self):
         car = self.car()
         self.call("PUT", f"/api/cars/{car['id']}/source", {"kind": "ha", "url": "https://ha.example.com", "entity": "sensor.model_y_odometer", "token": "ha-token"})
@@ -161,10 +184,10 @@ class SourcesTest(Base):
         self.assertEqual(status, 200, saved)
         return car, broker
 
-    def read(self, car):
+    def read(self, car, what="odometer"):
         # The broker of the test listens on 127.0.0.1, which a source may not name.
         with mock.patch("sources.public_addresses", lambda host, port: ["127.0.0.1"]):
-            return self.call("GET", f"/api/cars/{car['id']}/odometer")
+            return self.call("GET", f"/api/cars/{car['id']}/{what}")
 
     def test_mqtt(self):
         car, broker = self.mqtt_car({"cars/model-y/odometer": b"12345.6"})
@@ -203,6 +226,11 @@ class SourcesTest(Base):
                                     json_key="vehicle.odometer", unit="mi")
         self.assertEqual(self.read(car)[1]["km"], 19868)
 
+    def test_mqtt_charge(self):
+        car, _ = self.mqtt_car({"cars/model-y/charge": b'{"added": 5.06}'}, charge_topic="cars/model-y/charge", charge_json_key="added")
+        status, reading = self.read(car, "charge")
+        self.assertEqual((status, reading["kwh"], reading["source"]), (200, 5.06, "mqtt"))
+
     def test_mqtt_without_retained_message(self):
         car, broker = self.mqtt_car({})
         with mock.patch("sources.TIMEOUT", 0.5):
@@ -217,6 +245,7 @@ class SourcesTest(Base):
         car = self.car()
         body = {"kind": "mqtt", "url": "mqtts://broker.example.com", "topic": "cars/odometer"}
         self.assertEqual(self.call("PUT", f"/api/cars/{car['id']}/source", {**body, "topic": "cars/#"})[1]["detail"], "topic")
+        self.assertEqual(self.call("PUT", f"/api/cars/{car['id']}/source", {**body, "charge_topic": "cars/#"})[1]["detail"], "charge_topic")
         self.assertEqual(self.call("PUT", f"/api/cars/{car['id']}/source", {**body, "url": "https://broker.example.com"})[1]["detail"], "url")
         status, saved = self.call("PUT", f"/api/cars/{car['id']}/source", body)
         self.assertEqual((status, saved["source"]["secret_set"]), (200, False))
@@ -239,19 +268,22 @@ class SourcesTest(Base):
         friend = "friend@example.com"
         self.fakes["cognito-idp"].add(friend)
         car = self.car()
-        self.call("PUT", f"/api/cars/{car['id']}/source", {"kind": "ha", "url": "https://ha.example.com", "entity": "sensor.model_y_odometer", "token": "ha-token"})
+        self.call("PUT", f"/api/cars/{car['id']}/source", {"kind": "ha", "url": "https://ha.example.com", "entity": "sensor.model_y_odometer",
+                                                           "charge_entity": "sensor.model_y_energy_added", "token": "ha-token"})
         as_friend = lambda method, path, body=None: self.call(method, path, body, {"owner": OWNER}, email=friend)  # noqa: E731
         # The odometer for whoever may add events; the source for the owner.
         self.call("POST", "/api/grants", {"car": car["id"], "email": friend, "role": "read"})
         self.assertEqual(as_friend("GET", f"/api/cars/{car['id']}/odometer")[0], 403)
+        self.assertEqual(as_friend("GET", f"/api/cars/{car['id']}/charge")[0], 403)
         self.call("POST", "/api/grants", {"car": car["id"], "email": friend, "role": "write"})
         self.assertEqual(as_friend("GET", f"/api/cars/{car['id']}/odometer")[1]["km"], 12346)
+        self.assertEqual(as_friend("GET", f"/api/cars/{car['id']}/charge")[1]["kwh"], 30.94)
         self.assertEqual(as_friend("GET", f"/api/cars/{car['id']}/source")[0], 403)
         self.assertEqual(as_friend("PUT", f"/api/cars/{car['id']}/source", {"kind": "ha"})[0], 403)
         # Neither an API key nor a share link reaches the odometer or the source.
         _, key = self.call("POST", "/api/keys", {"name": "HA", "scope": "write"})
         _, share = self.call("POST", "/api/shares", {"name": "Друг", "car": car["id"], "days": 7})
-        for rest in ("odometer", "source"):
+        for rest in ("odometer", "charge", "source"):
             self.assertEqual(self.anonymous(f"/api/v1/cars/{car['id']}/{rest}", {"X-Api-Key": key["key"]})[0], 404)
             self.assertEqual(self.anonymous(f"/api/share/{share['token']}/cars/{car['id']}/{rest}")[0], 404)
 

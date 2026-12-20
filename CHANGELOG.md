@@ -1,6 +1,10 @@
 # Changelog
 
-## v0.11.1
+## v0.12.0
+
+### Added
+
+- The energy of a charge from the car's external service: its settings take a second, optional sensor, the charged energy (an entity of Home Assistant in Wh, kWh or MWh, or an MQTT topic in kWh), and the kWh field of a charge gets a cloud that fills it in (`GET /api/cars/<car>/charge`); the total or the price follows. Without the sensor there is no cloud.
 
 ### Changed
 

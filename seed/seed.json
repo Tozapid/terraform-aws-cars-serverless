@@ -16,6 +16,7 @@
     "kind": "ha",
     "url": "https://home.example.com",
     "entity": "sensor.model_3_odometer",
+    "charge_entity": "sensor.model_3_charge_energy_added",
     "unit": "auto",
     "secret_set": true
    },
