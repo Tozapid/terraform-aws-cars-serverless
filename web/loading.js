@@ -7,7 +7,9 @@
 // before the bar shows, so it does not flicker.
 //
 // The same file is in every *-serverless module. It wraps window.fetch, so
-// the page itself calls nothing: it only has to load before app.js. The
+// the page itself calls nothing: it only has to load before app.js. A
+// request with quiet: true in its options is left out, its caller shows the
+// wait itself. The
 // look is in loading.css, with the first screen while the page starts
 // (<div class="page-loading"> in index.html).
 (function () {
@@ -90,7 +92,7 @@
   }
 
   window.fetch = function (input, init) {
-    if (!watched(input)) return original.apply(this, arguments);
+    if ((init && init.quiet) || !watched(input)) return original.apply(this, arguments);
     begin();
     let request;
     try {

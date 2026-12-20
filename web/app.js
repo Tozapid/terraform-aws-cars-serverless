@@ -273,16 +273,15 @@
     node.replaceChildren(...[].concat(children).filter(Boolean));
   }
 
-  function toast(message) {
-    let node = document.querySelector(".toast");
-    if (!node) {
-      node = el("div", { class: "toast", role: "status" });
-      document.body.append(node);
-    }
+  // An open dialog covers the page whatever the z-index, so the message goes
+  // inside the topmost one. An error is marked and stays longer.
+  function toast(message, failed) {
+    document.querySelectorAll(".toast").forEach((old) => old.remove());
+    const node = el("div", { class: "toast" + (failed ? " failed" : ""), role: failed ? "alert" : "status" });
+    ([...document.querySelectorAll("dialog[open]")].pop() || document.body).append(node);
     node.textContent = message;
-    node.classList.remove("hidden");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => node.classList.add("hidden"), 3500);
+    toastTimer = setTimeout(() => node.remove(), failed ? 8000 : 3500);
   }
 
   // An event's date is local time without a zone (2026-10-05T08:37); it is
@@ -597,7 +596,8 @@
   }
 
   // options.own: the signed-in user's own data even while an administrator
-  // views another user's cars.
+  // views another user's cars. options.quiet: the caller shows the wait
+  // itself, without the bar and the note of loading.js.
   async function api(path, options) {
     if (state.share) return shareApi(path);
     if (state.owner && !(options && options.own) && /^\/cars(\/|$)/.test(path)) path += (path.includes("?") ? "&" : "?") + "owner=" + encodeURIComponent(state.owner);
@@ -618,6 +618,7 @@
     try {
       response = await fetch(config.apiBase + path, {
         method,
+        quiet: Boolean(options && options.quiet),
         headers: {
           ...(session ? { Authorization: "Bearer " + session.getIdToken().getJwtToken() } : {}),
           ...(options && options.body ? { "Content-Type": "application/json" } : {}),
@@ -797,7 +798,7 @@
       const translated = data.code && i18n.strings[i18n.fallback]["api." + data.code];
       const message = translated ? t("api." + data.code) : data.error || t("requestFailed");
       const field = data.detail && i18n.strings[i18n.fallback]["field." + data.detail] ? t("field." + data.detail) : data.detail;
-      throw new Error(field ? message + ": " + field : message);
+      throw Object.assign(new Error(field ? message + ": " + field : message), { code: data.code });
     }
     return data;
   }
@@ -1862,24 +1863,28 @@
     }, cloudIcon()) : null;
     async function readFromCar() {
       fromCar.disabled = true;
-      fromCar.classList.add("busy");
-      odometerNote.className = "muted small";
-      odometerNote.setAttribute("role", "status");
-      odometerNote.textContent = t("odometer.reading", { service });
+      fromCar.setAttribute("aria-busy", "true");
+      // The error of the last try goes with a new one.
+      document.querySelectorAll(".toast.failed").forEach((old) => old.remove());
+      fromCar.replaceChildren(el("span", { class: "net-spinner", "aria-hidden": "true" }));
+      odometerNote.textContent = "";
       try {
-        const reading = await api(`/cars/${carId}/odometer`);
+        const reading = await api(`/cars/${carId}/odometer`, { quiet: true });
         odometer.value = String(reading.km);
         draft.odometer = String(reading.km);
         changed();
         odometerNote.textContent = reading.cached ? readingText(reading) : "";
       } catch (failure) {
-        // The reason stays under the field until the next try.
-        odometerNote.className = "error small";
-        odometerNote.setAttribute("role", "alert");
-        odometerNote.textContent = failure.message;
+        toast(failure.message, true);
+        // The service was disconnected meanwhile (another tab or device).
+        if (failure.code === "no_source") {
+          state.car.source = null;
+          fromCar.remove();
+        }
       } finally {
         fromCar.disabled = false;
-        fromCar.classList.remove("busy");
+        fromCar.removeAttribute("aria-busy");
+        fromCar.replaceChildren(cloudIcon());
       }
     }
     // Quantity, price and total: a change of one counts the field filled

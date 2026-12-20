@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.11.1
+
+### Changed
+
+- The cloud in the odometer field turns into a spinner while the service is asked, without a text, the bar or the note of the loading indicator (a request with `quiet: true` is left out of `web/loading.js`). A failure shows in a pop-up message instead of under the field, and the cloud goes away when the service turns out to be disconnected.
+
+### Fixed
+
+- Pop-up messages were covered by an open dialog: they now show inside it.
+
 ## v0.11.0
 
 ### Changed

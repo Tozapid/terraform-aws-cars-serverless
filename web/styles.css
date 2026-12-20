@@ -790,9 +790,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; overflow-wrap: anywhere; }
 .cloud-button:hover { background: var(--accent-soft); }
 .cloud-button:disabled { cursor: progress; }
 .cloud-button svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.cloud-button.busy svg { animation: cloud-pulse 1s ease-in-out infinite; }
-@keyframes cloud-pulse { 50% { opacity: 0.35; } }
-@media (prefers-reduced-motion: reduce) { .cloud-button.busy svg { animation: none; opacity: 0.5; } }
+.toast.failed { background: var(--danger); }
 .files-field { display: grid; gap: 8px; justify-items: start; }
 .files-field .label { font-size: 13px; font-weight: 500; color: var(--muted); }
 .files { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
