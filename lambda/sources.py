@@ -1,15 +1,17 @@
-"""Where the odometer of a car comes from when a new event asks for it:
-Home Assistant or an MQTT broker. One request of the
+"""Where the odometer of a car, and the energy of its last charge, come from
+when an event asks for them: Home Assistant or an MQTT broker. One request of the
 user is one reading; nothing is polled.
 
 Home Assistant: GET <url>/api/states/<entity> with a long-lived access token;
 the state is the number, its unit the attribute unit_of_measurement (km or
-mi) unless the car's settings name one.
+mi) unless the car's settings name one. The energy is another entity, in Wh,
+kWh or MWh.
 
 MQTT (3.1.1, mqtt://host[:1883] or mqtts://host[:8883]): the function
 connects, subscribes to the topic and takes its retained message, which the
 broker sends at once; a topic without one gives nothing. The message is a
 number, or JSON with the number under json_key (a.b.c for nested objects).
+The energy is another topic, in kWh.
 
 Both are reached from the Lambda over the Internet: an address that resolves
 to a private, loopback or link-local IP is refused, so that a setting can not
@@ -85,13 +87,34 @@ def unit_of(setting, reported):
     return "km"
 
 
+def kwh(value, unit):
+    """Energy in kWh. Another unit (a battery in %, a power in kW) is the
+    wrong sensor, not a number to fill in."""
+    unit = str(unit or "").strip().lower()
+    if unit not in ("", "kwh", "wh", "mwh"):
+        raise SourceError("not energy")
+    return round(value * {"wh": 0.001, "mwh": 1000}.get(unit, 1), 2)
+
+
 # Home Assistant ----------------------------------------------------------------------
 
 def home_assistant(source, secret):
-    """{"km", "at", "cached"} from the state of an entity."""
+    """{"km", "at", "cached"} from the state of the odometer's entity."""
+    value, unit, at = entity_state(source, secret, source["entity"])
+    return {"km": km(value, unit_of(source.get("unit"), unit)), "at": at, "cached": False}
+
+
+def home_assistant_charge(source, secret):
+    """{"kwh", "at", "cached"} from the state of the charge's entity."""
+    value, unit, at = entity_state(source, secret, source["charge_entity"])
+    return {"kwh": kwh(value, unit), "at": at, "cached": False}
+
+
+def entity_state(source, secret, entity):
+    """(number, unit, time) of an entity."""
     parts = check_url(source["url"], ("https", "http"))
     public_addresses(parts.hostname, parts.port or (443 if parts.scheme == "https" else 80))
-    url = source["url"].rstrip("/") + "/api/states/" + urllib.parse.quote(source["entity"])
+    url = source["url"].rstrip("/") + "/api/states/" + urllib.parse.quote(entity)
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + secret.get("token", ""), "Accept": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as answer:
@@ -105,9 +128,8 @@ def home_assistant(source, secret):
     if not isinstance(state, dict) or state.get("state") in (None, "unknown", "unavailable"):
         raise SourceError("no value")
     value = number_of(state["state"])
-    unit = unit_of(source.get("unit"), (state.get("attributes") or {}).get("unit_of_measurement"))
     at = str(state.get("last_reported") or state.get("last_updated") or state.get("last_changed") or "")
-    return {"km": km(value, unit), "at": at[:19] + "Z" if at else "", "cached": False}
+    return value, (state.get("attributes") or {}).get("unit_of_measurement"), at[:19] + "Z" if at else ""
 
 
 def refusal(exc):
@@ -133,14 +155,27 @@ def refusal(exc):
 # MQTT --------------------------------------------------------------------------------
 
 def mqtt(source, secret):
-    """{"km", "at", "cached"} from the retained message of a topic."""
+    """{"km", "at", "cached"} from the retained message of the odometer's
+    topic."""
+    value = topic_value(source, secret, source["topic"], source.get("json_key", ""))
+    return {"km": km(value, unit_of(source.get("unit"), "")), "at": "", "cached": True}
+
+
+def mqtt_charge(source, secret):
+    """{"kwh", "at", "cached"} from the retained message of the charge's
+    topic."""
+    value = topic_value(source, secret, source["charge_topic"], source.get("charge_json_key", ""))
+    return {"kwh": kwh(value, ""), "at": "", "cached": True}
+
+
+def topic_value(source, secret, topic, key):
+    """The number in the retained message of a topic."""
     parts = check_url(source["url"], ("mqtt", "mqtts"))
     port = parts.port or (8883 if parts.scheme == "mqtts" else 1883)
     addresses = public_addresses(parts.hostname, port)
-    payload = retained(parts.hostname, addresses, port, parts.scheme == "mqtts", source["topic"],
+    payload = retained(parts.hostname, addresses, port, parts.scheme == "mqtts", topic,
                        source.get("username", ""), secret.get("password", ""))
     text = payload.decode("utf-8", "replace").strip()
-    key = source.get("json_key", "")
     if key:
         try:
             value = json.loads(text)
@@ -151,7 +186,7 @@ def mqtt(source, secret):
                 raise SourceError("no such key")
             value = value[step]
         text = value
-    return {"km": km(number_of(text), unit_of(source.get("unit"), "")), "at": "", "cached": True}
+    return number_of(text)
 
 
 def packet(kind, body):

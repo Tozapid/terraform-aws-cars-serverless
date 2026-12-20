@@ -328,6 +328,12 @@
     return { km: car.source.unit === "mi" ? Math.round(Math.round(km / KM_PER_MILE) * KM_PER_MILE) : km, at: now(), cached: car.source.kind === "mqtt", source: car.source.kind };
   }
 
+  function readCharge(car) {
+    if (!car.source) fail(409, "no_source");
+    if (!car.source.charge_entity && !car.source.charge_topic) fail(409, "no_charge_source");
+    return { kwh: 30.94, at: now(), cached: car.source.kind === "mqtt", source: car.source.kind };
+  }
+
   function sourceFields(payload, old) {
     const { kind, unit = "auto" } = payload;
     if (!["ha", "mqtt"].includes(kind)) bad("kind");
@@ -339,13 +345,17 @@
       const entity = text(payload, "entity", 200, true);
       if (!/^[a-z_]+\.[a-z0-9_]+$/.test(entity)) bad("entity");
       if (!text(payload, "token", 1000) && !kept) bad("token");
-      return { kind, url, entity, unit, secret_set: true };
+      const charge = text(payload, "charge_entity", 200);
+      if (charge && !/^[a-z_]+\.[a-z0-9_]+$/.test(charge)) bad("charge_entity");
+      return { kind, url, entity, unit, ...(charge ? { charge_entity: charge } : {}), secret_set: true };
     }
     const topic = text(payload, "topic", 300, true);
     if (/[+#]/.test(topic)) bad("topic");
+    const charge = text(payload, "charge_topic", 300);
+    if (/[+#]/.test(charge)) bad("charge_topic");
     const username = text(payload, "username", 200);
     const secret = Boolean(text(payload, "password", 500)) || (kept && username === old.username);
-    return { kind, url, topic, username, json_key: text(payload, "json_key", 200), unit, secret_set: secret };
+    return { kind, url, topic, username, json_key: text(payload, "json_key", 200), unit, ...(charge ? { charge_topic: charge, charge_json_key: text(payload, "charge_json_key", 200) } : {}), secret_set: secret };
   }
 
   function setSource(book, car, source) {
@@ -558,6 +568,7 @@
         delete book.reminders[car.id][id];
         return { deleted: id };
       case "GET odometer": return guest && !WRITES[role] ? fail(403, "read_only") : readOdometer(book, car);
+      case "GET charge": return guest && !WRITES[role] ? fail(403, "read_only") : readCharge(car);
       case "GET source": return guest && role !== "owner" ? fail(403, "read_only") : { source: car.source || null };
       case "PUT source": return setSource(book, car, sourceFields(body, car.source));
       case "DELETE source": return setSource(book, car, null);
@@ -578,7 +589,7 @@
     Object.assign(share, { uses: share.uses + 1, last_used: now(), last_agent: navigator.userAgent.slice(0, 300) });
     if (!rest.length) return { name: share.name || "", car: share.car || null, expires: share.expires || null, lead_days: LEAD_DAYS, lead_km: LEAD_KM };
     const shown = carsOf(data, site.email).filter((car) => !share.car || car.id === share.car);
-    if (rest[0] !== "cars" || ["odometer", "source"].includes(rest[2])) fail(404, "not_found");
+    if (rest[0] !== "cars" || ["odometer", "charge", "source"].includes(rest[2])) fail(404, "not_found");
     if (rest.length === 1) return { items: shown };
     if (!shown.some((car) => car.id === rest[1])) fail(404, "car_not_found");
     return carRoute("GET", rest.slice(1), query, {}, data, site.email, "share");

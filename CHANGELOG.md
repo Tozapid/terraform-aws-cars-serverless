@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.12.0
+
+### Added
+
+- The energy of a charge from the car's external service: its settings take a second, optional sensor, the charged energy (an entity of Home Assistant in Wh, kWh or MWh, or an MQTT topic in kWh), and the kWh field of a charge gets a cloud that fills it in (`GET /api/cars/<car>/charge`); the total or the price follows. Without the sensor there is no cloud.
+
+### Changed
+
+- The cloud in the odometer field turns into a spinner while the service is asked, without a text, the bar or the note of the loading indicator (a request with `quiet: true` is left out of `web/loading.js`). A failure shows in a pop-up message instead of under the field, and the cloud goes away when the service turns out to be disconnected.
+
+### Fixed
+
+- Pop-up messages were covered by an open dialog: they now show inside it.
+
 ## v0.11.0
 
 ### Changed

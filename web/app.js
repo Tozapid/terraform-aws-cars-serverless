@@ -273,16 +273,15 @@
     node.replaceChildren(...[].concat(children).filter(Boolean));
   }
 
-  function toast(message) {
-    let node = document.querySelector(".toast");
-    if (!node) {
-      node = el("div", { class: "toast", role: "status" });
-      document.body.append(node);
-    }
+  // An open dialog covers the page whatever the z-index, so the message goes
+  // inside the topmost one. An error is marked and stays longer.
+  function toast(message, failed) {
+    document.querySelectorAll(".toast").forEach((old) => old.remove());
+    const node = el("div", { class: "toast" + (failed ? " failed" : ""), role: failed ? "alert" : "status" });
+    ([...document.querySelectorAll("dialog[open]")].pop() || document.body).append(node);
     node.textContent = message;
-    node.classList.remove("hidden");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => node.classList.add("hidden"), 3500);
+    toastTimer = setTimeout(() => node.remove(), failed ? 8000 : 3500);
   }
 
   // An event's date is local time without a zone (2026-10-05T08:37); it is
@@ -597,7 +596,8 @@
   }
 
   // options.own: the signed-in user's own data even while an administrator
-  // views another user's cars.
+  // views another user's cars. options.quiet: the caller shows the wait
+  // itself, without the bar and the note of loading.js.
   async function api(path, options) {
     if (state.share) return shareApi(path);
     if (state.owner && !(options && options.own) && /^\/cars(\/|$)/.test(path)) path += (path.includes("?") ? "&" : "?") + "owner=" + encodeURIComponent(state.owner);
@@ -618,6 +618,7 @@
     try {
       response = await fetch(config.apiBase + path, {
         method,
+        quiet: Boolean(options && options.quiet),
         headers: {
           ...(session ? { Authorization: "Bearer " + session.getIdToken().getJwtToken() } : {}),
           ...(options && options.body ? { "Content-Type": "application/json" } : {}),
@@ -797,7 +798,7 @@
       const translated = data.code && i18n.strings[i18n.fallback]["api." + data.code];
       const message = translated ? t("api." + data.code) : data.error || t("requestFailed");
       const field = data.detail && i18n.strings[i18n.fallback]["field." + data.detail] ? t("field." + data.detail) : data.detail;
-      throw new Error(field ? message + ": " + field : message);
+      throw Object.assign(new Error(field ? message + ": " + field : message), { code: data.code });
     }
     return data;
   }
@@ -1851,37 +1852,48 @@
       placeholder: highest != null ? t("event.odometerLast", { value: number(highest) }) : "",
     });
     const odometerNote = el("span", { class: "muted small", role: "status" });
-    // A small cloud inside the field: the odometer comes in from the service.
+    // A small cloud inside a field: its value comes in from the service.
+    // take(reading) puts it in; gone lists the codes of a service or sensor
+    // disconnected meanwhile (another tab or device).
     const service = state.car.source ? t("source.kind." + state.car.source.kind) : "";
-    const fromCar = state.car.source && !readOnly() ? el("button", {
-      type: "button",
-      class: "cloud-button",
-      title: t("odometer.fromService", { service }),
-      "aria-label": t("odometer.fromService", { service }),
-      onclick: () => readFromCar(),
-    }, cloudIcon()) : null;
-    async function readFromCar() {
-      fromCar.disabled = true;
-      fromCar.classList.add("busy");
-      odometerNote.className = "muted small";
-      odometerNote.setAttribute("role", "status");
-      odometerNote.textContent = t("odometer.reading", { service });
-      try {
-        const reading = await api(`/cars/${carId}/odometer`);
-        odometer.value = String(reading.km);
-        draft.odometer = String(reading.km);
-        changed();
-        odometerNote.textContent = reading.cached ? readingText(reading) : "";
-      } catch (failure) {
-        // The reason stays under the field until the next try.
-        odometerNote.className = "error small";
-        odometerNote.setAttribute("role", "alert");
-        odometerNote.textContent = failure.message;
-      } finally {
-        fromCar.disabled = false;
-        fromCar.classList.remove("busy");
-      }
-    }
+    const cloud = (label, path, gone, take) => {
+      const node = el("button", {
+        type: "button",
+        class: "cloud-button",
+        title: label,
+        "aria-label": label,
+        onclick: async () => {
+          node.disabled = true;
+          node.setAttribute("aria-busy", "true");
+          node.replaceChildren(el("span", { class: "net-spinner", "aria-hidden": "true" }));
+          // The error of the last try goes with a new one.
+          document.querySelectorAll(".toast.failed").forEach((old) => old.remove());
+          try {
+            take(await api(`/cars/${carId}/${path}`, { quiet: true }));
+            changed();
+          } catch (failure) {
+            toast(failure.message, true);
+            if (gone.includes(failure.code)) node.remove();
+          } finally {
+            node.disabled = false;
+            node.removeAttribute("aria-busy");
+            node.replaceChildren(cloudIcon());
+          }
+        },
+      }, cloudIcon());
+      return node;
+    };
+    const fromCar = state.car.source && !readOnly() ? cloud(t("odometer.fromService", { service }), "odometer", ["no_source"], (reading) => {
+      odometer.value = String(reading.km);
+      draft.odometer = String(reading.km);
+      odometerNote.textContent = reading.cached ? readingText(reading) : "";
+    }) : null;
+    // The energy of the last charge, when the service has a sensor of it.
+    const charged = draft.kind === "refuel" && hasCharge(state.car.source) && !readOnly() ? cloud(t("charge.fromService", { service }), "charge", ["no_source", "no_charge_source"], (reading) => {
+      draft.quantity = String(reading.kwh);
+      fields.quantity.value = draft.quantity;
+      recount("quantity");
+    }) : null;
     // Quantity, price and total: a change of one counts the field filled
     // earliest of the other two, an empty one first. A counted field goes to
     // the front again, so that the next change counts it too.
@@ -2005,6 +2017,7 @@
       const measure = draft.kind === "refuel" && draft.fuel ? fuelUnit(draft.fuel) : unit();
       quantityLabel.textContent = t("event.quantity." + measure);
       priceLabel.textContent = t("event.price." + measure);
+      if (charged) charged.classList.toggle("hidden", measure !== "kWh");
     };
     const fuelField = el("select", {
       onchange: (changeEvent) => {
@@ -2158,7 +2171,7 @@
       ]) : el("label", {}, [tu("event.category." + draft.kind), combo(category, choices)]),
       near,
       refuel ? el("div", { class: "form-grid three" }, [
-        el("label", {}, [quantityLabel, fields.quantity]),
+        el("label", {}, [quantityLabel, charged ? el("div", { class: "odometer-row" }, [fields.quantity, charged]) : fields.quantity]),
         el("label", {}, [priceLabel, fields.price]),
         el("label", {}, [t("event.total"), fields.amount]),
       ]) : el("label", {}, [t(draft.kind === "income" ? "event.received" : "event.amount"), fields.amount]),
@@ -3037,8 +3050,14 @@
     ]), isNew ? null : sourceSection(car)]);
   }
 
-  // Where the odometer of a car comes from, under its settings: an entity of
-  // Home Assistant or a topic of an MQTT broker. Saved at once, apart from the car's own fields; a token or
+  // Whether the source of a car also tells the energy of its last charge.
+  function hasCharge(source) {
+    return Boolean(source && (source.charge_entity || source.charge_topic));
+  }
+
+  // Where the odometer of a car and the energy of its last charge come from,
+  // under its settings: entities of
+  // Home Assistant or topics of an MQTT broker. Saved at once, apart from the car's own fields; a token or
   // password goes to the API and never comes back.
   function sourceSection(car) {
     const part = el("section", { class: "source-field" });
@@ -3075,7 +3094,12 @@
       draw();
     }, true);
     const check = () => button(t("source.check"), async () => {
-      status.textContent = readingText(await carApi(car, "/odometer"));
+      const read = [readingText(await carApi(car, "/odometer"))];
+      if (hasCharge(source)) {
+        // The odometer is told even when the other sensor fails.
+        read.push(await carApi(car, "/charge").then((reading) => t("charge.read", { kwh: number(reading.kwh, 2) }), (failure) => t("charge.failed", { error: failure.message })));
+      }
+      status.textContent = read.join(" · ");
     });
     const remove = () => button(t("source.remove"), async () => {
       refresh(await carApi(car, "/source", { method: "DELETE" }));
@@ -3103,6 +3127,7 @@
         ...(kind === "ha" ? [
           field("url", t("source.haUrl"), { type: "url", placeholder: "https://ha.example.com", autocomplete: "off" }),
           field("entity", t("source.entity"), { type: "text", placeholder: "sensor.model_y_odometer", class: "mono", autocomplete: "off" }),
+          field("charge_entity", t("source.chargeEntity"), { type: "text", placeholder: "sensor.model_y_charge_energy_added", class: "mono", autocomplete: "off" }),
           field("token", t("source.token"), { type: "password", autocomplete: "new-password", placeholder: kept }),
         ] : [
           field("url", t("source.broker"), { type: "text", placeholder: "mqtts://broker.example.com:8883", class: "mono", autocomplete: "off" }),
@@ -3112,6 +3137,8 @@
             field("password", t("source.password"), { type: "password", autocomplete: "new-password", placeholder: kept }),
           ]),
           field("json_key", t("source.jsonKey"), { type: "text", placeholder: "odometer", class: "mono", autocomplete: "off" }),
+          field("charge_topic", t("source.chargeTopic"), { type: "text", placeholder: "teslamate/cars/1/charge_energy_added", class: "mono", autocomplete: "off" }),
+          field("charge_json_key", t("source.chargeJsonKey"), { type: "text", placeholder: "charge_energy_added", class: "mono", autocomplete: "off" }),
         ]),
         el("label", {}, [t("source.unit"), unit]),
         el("div", { class: "paste-row" }, [

@@ -129,7 +129,8 @@ ERRORS = {
     "not_yourself": "You cannot do this to your own account",
     "no_own_cars": "You may not add cars of your own",
     "no_source": "No service of the odometer is set for this car",
-    "source_failed": "The service did not give the odometer",
+    "no_charge_source": "No sensor of the charged energy is set for this car",
+    "source_failed": "The service did not give the value",
 }
 
 
@@ -199,7 +200,7 @@ def api(event):
 ROUTE_WORDS = {word: word for word in (
     "api", "v1", "share", "me", "prefs", "version", "keys", "shares", "files", "admin", "users", "owners",
     "cars", "events", "reminders", "import", "json", "carexpenses", "drafts", "grants", "shared",
-    "odometer", "source",
+    "odometer", "charge", "source",
 )}
 
 
@@ -254,9 +255,9 @@ def keyed(method, parts, event):
         raise ApiError(404, "not_found")
     if method != "GET" and scope != "write":
         raise ApiError(403, "key_read_only")
-    # The odometer of a car is asked by a signed-in user only: its source
+    # The odometer and the charge are asked by a signed-in user only: the source
     # holds the owner's token or password.
-    if parts[2:3] in (["odometer"], ["source"]):
+    if parts[2:3] in (["odometer"], ["charge"], ["source"]):
         raise ApiError(404, "not_found")
     return owner, route(method, parts, event, owner)
 
@@ -281,7 +282,7 @@ def shared(method, parts, event):
             return owner, response(200, {"items": [public(item) for item in cars(owner) if item["id"] == share["car"]]})
         if len(rest) < 2 or rest[1] != share["car"]:
             raise ApiError(404, "car_not_found")
-    if rest[2:3] in (["odometer"], ["source"]):
+    if rest[2:3] in (["odometer"], ["charge"], ["source"]):
         raise ApiError(404, "not_found")
     return owner, route(method, rest, event, owner)
 
@@ -384,7 +385,7 @@ def car_route(method, rest, event, owner, car, guest=None):
         if method == "DELETE":
             common.table().delete_item(Key={"pk": current["pk"], "sk": current["sk"]})
             return response(200, {"deleted": current["id"]})
-    if rest in (["odometer"], ["source"]):
+    if rest in (["odometer"], ["charge"], ["source"]):
         return odometer_route(method, rest, event, owner, car, guest)
     if rest == ["import", "json"] and method == "POST":
         return response(200, import_json(owner, car, body_json(event, limit=5_000_000)))
@@ -401,9 +402,10 @@ def car_route(method, rest, event, owner, car, guest=None):
 #
 # A car may have a source of its odometer (its field "source", without the
 # secrets): an entity of Home Assistant or a topic of an MQTT broker
-# (sources.py). The token or password of the source is in its own item,
-# sk = SOURCE#<car>, and never goes to the page. Whoever may add events to the
-# car reads it; the owner sets it.
+# (sources.py). It may also name a second entity or topic, the energy of the
+# last charge (charge_entity; charge_topic, charge_json_key). The token or
+# password of the source is in its own item, sk = SOURCE#<car>, and never goes
+# to the page. Whoever may add events to the car reads it; the owner sets it.
 
 SOURCE_KINDS = ("ha", "mqtt")
 
@@ -413,7 +415,11 @@ def odometer_route(method, rest, event, owner, car, guest):
     if rest == ["odometer"] and method == "GET":
         if role not in ("owner", "write"):
             raise ApiError(403, "read_only")
-        return response(200, read_odometer(owner, car))
+        return response(200, read_source(owner, car, "odometer"))
+    if rest == ["charge"] and method == "GET":
+        if role not in ("owner", "write"):
+            raise ApiError(403, "read_only")
+        return response(200, read_source(owner, car, "charge"))
     if rest != ["source"]:
         raise ApiError(404, "not_found")
     if role != "owner":
@@ -427,14 +433,24 @@ def odometer_route(method, rest, event, owner, car, guest):
     raise ApiError(404, "not_found")
 
 
-def read_odometer(owner, car):
+READERS = {
+    ("ha", "odometer"): sources.home_assistant,
+    ("ha", "charge"): sources.home_assistant_charge,
+    ("mqtt", "odometer"): sources.mqtt,
+    ("mqtt", "charge"): sources.mqtt_charge,
+}
+
+
+def read_source(owner, car, what):
     source = car.get("source") or {}
     kind = source.get("kind")
     if kind not in SOURCE_KINDS:
         raise ApiError(409, "no_source")
+    if what == "charge" and not source.get("charge_entity" if kind == "ha" else "charge_topic"):
+        raise ApiError(409, "no_charge_source")
     secret = common.get(pk(owner), "SOURCE#" + car["id"]) or {}
     try:
-        reading = (sources.home_assistant if kind == "ha" else sources.mqtt)(source, secret)
+        reading = READERS[kind, what](source, secret)
     except sources.SourceError as exc:
         raise ApiError(502, "source_failed", str(exc)) from None
     return {**reading, "source": kind}
@@ -458,17 +474,26 @@ def save_source(owner, car, payload):
         entity = text(payload, "entity", 200, required=True)
         if not ENTITY_RE.match(entity):
             raise ApiError(400, "bad_field", "entity")
+        charge = text(payload, "charge_entity", 200)
+        if charge and not ENTITY_RE.match(charge):
+            raise ApiError(400, "bad_field", "charge_entity")
         token = text(payload, "token", 1000) or (stored.get("token", "") if same else "")
         if not token:
             raise ApiError(400, "bad_field", "token")
-        return set_source(owner, car, {"kind": "ha", "url": url, "entity": entity, "unit": unit}, {"token": token})
+        return set_source(owner, car, {"kind": "ha", "url": url, "entity": entity, "unit": unit,
+                                       **({"charge_entity": charge} if charge else {})}, {"token": token})
     topic = text(payload, "topic", 300, required=True)
     if "+" in topic or "#" in topic:
         raise ApiError(400, "bad_field", "topic")
+    charge = text(payload, "charge_topic", 300)
+    if "+" in charge or "#" in charge:
+        raise ApiError(400, "bad_field", "charge_topic")
+    charge_key = text(payload, "charge_json_key", 200)
     username = text(payload, "username", 200)
     password = text(payload, "password", 500) or (stored.get("password", "") if same and username == (car.get("source") or {}).get("username") else "")
     return set_source(owner, car, {"kind": "mqtt", "url": url, "topic": topic, "username": username, "json_key": text(payload, "json_key", 200),
-                                   "unit": unit}, {"password": password} if password else {})
+                                   "unit": unit, **({"charge_topic": charge, "charge_json_key": charge_key} if charge else {})},
+                      {"password": password} if password else {})
 
 
 def set_source(owner, car, source, secret):
