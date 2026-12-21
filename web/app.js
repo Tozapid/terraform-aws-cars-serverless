@@ -1888,11 +1888,21 @@
       draft.odometer = String(reading.km);
       odometerNote.textContent = reading.cached ? readingText(reading) : "";
     }) : null;
-    // The energy of the last charge, when the service has a sensor of it.
-    const charged = draft.kind === "refuel" && hasCharge(state.car.source) && !readOnly() ? cloud(t("charge.fromService", { service }), "charge", ["no_source", "no_charge_source"], (reading) => {
-      draft.quantity = String(reading.kwh);
+    // The energy of the last charge, when the service has a sensor of it. It
+    // goes in at once; when the service knows earlier charges too, a small
+    // list offers them, and the last two as one.
+    const takeCharge = (kwh) => {
+      draft.quantity = String(kwh);
       fields.quantity.value = draft.quantity;
       recount("quantity");
+    };
+    const charged = draft.kind === "refuel" && hasCharge(state.car.source) && !readOnly() ? cloud(t("charge.fromService", { service }), "charge", ["no_source", "no_charge_source"], (reading) => {
+      const sessions = reading.sessions || [];
+      takeCharge(sessions.length ? sessions[0].kwh : reading.kwh);
+      if (sessions.length > 1) chargeList(charged, sessions, (kwh) => {
+        takeCharge(kwh);
+        changed();
+      });
     }) : null;
     // Quantity, price and total: a change of one counts the field filled
     // earliest of the other two, an empty one first. A counted field goes to
@@ -3157,6 +3167,52 @@
     ]);
     draw();
     return part;
+  }
+
+  // The small list under the kWh field: a time and a number for each of the
+  // last charges, the newest first, and the last two together (a plug moved
+  // to another socket makes two). pick(kwh) gets the chosen one.
+  function chargeList(button, sessions, pick) {
+    const row = button.parentElement;
+    if (!row || !row.isConnected) return;
+    const [last, previous] = sessions;
+    const from = (session) => new Date(session.start || session.at);
+    const text = (date, options) => date.toLocaleString(language, options);
+    const full = (session) => text(from(session), { dateStyle: "short", timeStyle: "short" });
+    const sameDay = from(previous).toDateString() === from(last).toDateString();
+    const choices = sessions.map((session) => ({ time: full(session), kwh: session.kwh }));
+    choices.splice(2, 0, {
+      time: full(previous) + " + " + (sameDay ? text(from(last), { timeStyle: "short" }) : full(last)),
+      kwh: Math.round((previous.kwh + last.kwh) * 100) / 100,
+    });
+    const close = () => {
+      list.remove();
+      document.removeEventListener("pointerdown", outside, true);
+    };
+    const outside = (event) => { if (!list.contains(event.target)) close(); };
+    const list = el("ul", {
+      class: "menu-list charge-list",
+      "aria-label": t("charge.choose"),
+      onkeydown: (event) => {
+        if (event.key !== "Escape") return;
+        // Only the list closes, not the form.
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+        button.focus();
+      },
+      onfocusout: (event) => { if (event.relatedTarget && !list.contains(event.relatedTarget)) close(); },
+    }, choices.map((choice, index) => el("li", {}, el("button", {
+      type: "button",
+      class: index ? "" : "current",
+      onclick: () => {
+        close();
+        pick(choice.kwh);
+      },
+    }, [el("span", {}, choice.time), el("strong", {}, t("unit.kWh", { value: number(choice.kwh, 2) }))]))));
+    row.append(list);
+    document.addEventListener("pointerdown", outside, true);
+    list.querySelector("button").focus();
   }
 
   function readingText(reading) {

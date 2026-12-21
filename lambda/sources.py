@@ -5,7 +5,8 @@ user is one reading; nothing is polled.
 Home Assistant: GET <url>/api/states/<entity> with a long-lived access token;
 the state is the number, its unit the attribute unit_of_measurement (km or
 mi) unless the car's settings name one. The energy is another entity, in Wh,
-kWh or MWh.
+kWh or MWh; its history (GET <url>/api/history/period) gives the charges of
+the last days, one from each reset of the counter to the next.
 
 MQTT (3.1.1, mqtt://host[:1883] or mqtts://host[:8883]): the function
 connects, subscribes to the topic and takes its retained message, which the
@@ -27,10 +28,14 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
 
 KM_PER_MILE = 1.609344
 TIMEOUT = 8
 UNITS = ("auto", "km", "mi")
+# Home Assistant keeps 10 days of history unless told otherwise.
+HISTORY_DAYS = 10
+SESSIONS_MAX = 5
 
 
 class SourceError(Exception):
@@ -105,31 +110,94 @@ def home_assistant(source, secret):
 
 
 def home_assistant_charge(source, secret):
-    """{"kwh", "at", "cached"} from the state of the charge's entity."""
+    """{"kwh", "at", "cached"} from the state of the charge's entity, and
+    "sessions", the last charges, when its history tells them."""
     value, unit, at = entity_state(source, secret, source["charge_entity"])
-    return {"kwh": kwh(value, unit), "at": at, "cached": False}
+    reading = {"kwh": kwh(value, unit), "at": at, "cached": False}
+    try:
+        found = charge_sessions(entity_history(source, secret, source["charge_entity"]), unit)
+    except SourceError:
+        # An entity left out of the recorder still has its state.
+        found = []
+    return {**reading, "sessions": found} if found else reading
+
+
+def charge_sessions(states, unit):
+    """The charges in the history of a counter that starts again with each of
+    them, the newest first: {"kwh", "start", "at"}, at being the last growth.
+    The one before the history began has no start; when it did not grow since,
+    its time is unknown and it is left out."""
+    found, peak, start, at = [], None, "", ""
+
+    def close():
+        if at and kwh(peak, unit) > 0:
+            found.append({"kwh": kwh(peak, unit), "start": start, "at": at})
+
+    for state in states:
+        try:
+            value = number_of(state.get("state"))
+        except SourceError:
+            continue  # unknown, unavailable
+        when = utc(state.get("last_changed") or state.get("last_updated"))
+        if peak is None:
+            peak = value
+        elif value < peak * 0.95:
+            # A smaller step back is a correction, not a new charge.
+            close()
+            peak, start, at = value, when if value else "", when if value else ""
+        elif value > peak:
+            start = start or (when if not peak else "")
+            peak, at = value, when
+    close()
+    return found[::-1][:SESSIONS_MAX]
+
+
+def utc(text):
+    try:
+        moment = datetime.fromisoformat(str(text))
+    except ValueError:
+        return ""
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def entity_history(source, secret, entity):
+    """The states of an entity over the last days, the oldest first."""
+    end = datetime.now(timezone.utc)
+    stamp = "%Y-%m-%dT%H:%M:%SZ"
+    query = urllib.parse.urlencode({"filter_entity_id": entity, "end_time": end.strftime(stamp)})
+    path = "/api/history/period/" + urllib.parse.quote((end - timedelta(days=HISTORY_DAYS)).strftime(stamp))
+    answer = ask(source, secret, f"{path}?{query}&minimal_response&no_attributes")
+    states = answer[0] if isinstance(answer, list) and answer else []
+    return [state for state in states if isinstance(state, dict)] if isinstance(states, list) else []
 
 
 def entity_state(source, secret, entity):
     """(number, unit, time) of an entity."""
+    state = ask(source, secret, "/api/states/" + urllib.parse.quote(entity))
+    if not isinstance(state, dict) or state.get("state") in (None, "unknown", "unavailable"):
+        raise SourceError("no value")
+    value = number_of(state["state"])
+    at = str(state.get("last_reported") or state.get("last_updated") or state.get("last_changed") or "")
+    return value, (state.get("attributes") or {}).get("unit_of_measurement"), at[:19] + "Z" if at else ""
+
+
+def ask(source, secret, path):
+    """The JSON Home Assistant answers to a GET of path."""
     parts = check_url(source["url"], ("https", "http"))
     public_addresses(parts.hostname, parts.port or (443 if parts.scheme == "https" else 80))
-    url = source["url"].rstrip("/") + "/api/states/" + urllib.parse.quote(entity)
+    url = source["url"].rstrip("/") + path
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + secret.get("token", ""), "Accept": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as answer:
-            state = json.loads(answer.read() or b"{}")
+            return json.loads(answer.read() or b"{}")
     except urllib.error.HTTPError as exc:
         raise SourceError(refusal(exc)) from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise SourceError("not reachable") from None
     except ValueError:
         raise SourceError("not JSON") from None
-    if not isinstance(state, dict) or state.get("state") in (None, "unknown", "unavailable"):
-        raise SourceError("no value")
-    value = number_of(state["state"])
-    at = str(state.get("last_reported") or state.get("last_updated") or state.get("last_changed") or "")
-    return value, (state.get("attributes") or {}).get("unit_of_measurement"), at[:19] + "Z" if at else ""
 
 
 def refusal(exc):

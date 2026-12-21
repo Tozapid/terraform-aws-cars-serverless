@@ -32,6 +32,7 @@ class FakeHomeAssistant:
     def __init__(self):
         self.state = {"state": "12345.6", "attributes": {"unit_of_measurement": "km"}, "last_updated": "2026-11-29T10:00:00.123+00:00"}
         self.charge = {"state": "30.94", "attributes": {"unit_of_measurement": "kWh"}, "last_updated": "2026-11-29T10:00:00.123+00:00"}
+        self.history = None
         self.calls = []
 
     def __call__(self, req, timeout=None):
@@ -42,6 +43,8 @@ class FakeHomeAssistant:
             raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, io.BytesIO(b"{}"))
         if req.full_url.endswith("/api/states/sensor.model_y_energy_added"):
             return io.BytesIO(json.dumps(self.charge).encode())
+        if "/api/history/period/" in req.full_url and self.history is not None:
+            return io.BytesIO(json.dumps([self.history]).encode())
         if not req.full_url.endswith("/api/states/sensor.model_y_odometer"):
             raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b"{}"))
         return io.BytesIO(json.dumps(self.state).encode())
@@ -145,6 +148,27 @@ class SourcesTest(Base):
         self.assertEqual((status, error["detail"]), (502, "not energy"))
         status, error = self.call("PUT", f"/api/cars/{car['id']}/source", {**body, "charge_entity": "energy"})
         self.assertEqual((status, error["detail"]), (400, "charge_entity"))
+
+    def test_home_assistant_charge_sessions(self):
+        car = self.car()
+        self.call("PUT", f"/api/cars/{car['id']}/source", {"kind": "ha", "url": "https://ha.example.com", "entity": "sensor.model_y_odometer",
+                                                           "charge_entity": "sensor.model_y_energy_added", "token": "ha-token"})
+        self.ha.history = [{"state": state, "last_changed": f"2026-11-{at}:00.123+00:00"} for state, at in (
+            ("20", "20T08:00"), ("0", "27T20:00"), ("4", "27T20:10"), ("unavailable", "27T20:20"), ("12.5", "27T21:00"),
+            ("12.49", "27T21:05"), ("0.5", "28T09:00"), ("7", "28T10:00"), ("0", "28T11:00"), ("30.94", "29T10:00"))]
+        _, reading = self.call("GET", f"/api/cars/{car['id']}/charge")
+        self.assertEqual(reading["kwh"], 30.94)
+        # The 20 kWh from before the history have no time: left out.
+        self.assertEqual(reading["sessions"], [
+            {"kwh": 30.94, "start": "2026-11-29T10:00:00Z", "at": "2026-11-29T10:00:00Z"},
+            {"kwh": 7, "start": "2026-11-28T09:00:00Z", "at": "2026-11-28T10:00:00Z"},
+            {"kwh": 12.5, "start": "2026-11-27T20:10:00Z", "at": "2026-11-27T21:00:00Z"}])
+        url = self.ha.calls[-1][0]
+        self.assertIn("filter_entity_id=sensor.model_y_energy_added", url)
+        self.assertIn("end_time=", url)
+        # A history without a charge leaves the state alone.
+        self.ha.history = [{"state": "30.94", "last_changed": "2026-11-20T08:00:00+00:00"}]
+        self.assertNotIn("sessions", self.call("GET", f"/api/cars/{car['id']}/charge")[1])
 
     def test_home_assistant_forbidden(self):
         car = self.car()

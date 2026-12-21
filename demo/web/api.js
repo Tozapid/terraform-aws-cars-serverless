@@ -331,7 +331,16 @@
   function readCharge(car) {
     if (!car.source) fail(409, "no_source");
     if (!car.source.charge_entity && !car.source.charge_topic) fail(409, "no_charge_source");
-    return { kwh: 30.94, at: now(), cached: car.source.kind === "mqtt", source: car.source.kind };
+    const reading = { kwh: 30.94, at: now(), cached: car.source.kind === "mqtt", source: car.source.kind };
+    if (car.source.kind === "mqtt") return reading;
+    // The history of Home Assistant: a plug moved to another socket, and a
+    // charge three days before.
+    const ago = (hours) => iso(Date.now() - hours * 3600000);
+    return { ...reading, sessions: [
+      { kwh: 30.94, start: ago(4), at: reading.at },
+      { kwh: 6.2, start: ago(5), at: ago(4.1) },
+      { kwh: 24.5, start: ago(77), at: ago(73) },
+    ] };
   }
 
   function sourceFields(payload, old) {
