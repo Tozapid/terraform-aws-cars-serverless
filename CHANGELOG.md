@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.13.0
+
+### Added
+
+- The cloud in the kWh field of a charge offers the earlier charges: when the history of the Home Assistant entity (the last 10 days) holds more than one, the last goes in as before and a small list under the field shows up to five by time and kWh, and the last two added up, for a car moved from one socket to another. `GET /api/cars/<car>/charge` gives them as `sessions`. MQTT has no history and works as before.
+
 ## v0.12.0
 
 ### Added

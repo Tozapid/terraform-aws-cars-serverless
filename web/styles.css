@@ -790,6 +790,10 @@ ul.plain { list-style: none; margin: 0; padding: 0; overflow-wrap: anywhere; }
 .cloud-button:hover { background: var(--accent-soft); }
 .cloud-button:disabled { cursor: progress; }
 .cloud-button svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.charge-list { width: max-content; max-width: min(340px, calc(100vw - 64px)); }
+.dialog .charge-list button, .charge-list button { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin: 0; font-weight: 400; }
+.charge-list button.current { background: var(--accent-soft); }
+.charge-list strong { white-space: nowrap; }
 .toast.failed { background: var(--danger); }
 .files-field { display: grid; gap: 8px; justify-items: start; }
 .files-field .label { font-size: 13px; font-weight: 500; color: var(--muted); }
