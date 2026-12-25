@@ -1282,7 +1282,7 @@
           all.pricePerUnit != null ? t("tile.pricePerUnit." + unit(), { value: price(all.pricePerUnit) }) : null)]),
         infoTile("energyPerKm", tu("tile.energyPerKm"), price(all.energyPerKm), t("tile.energyTotal", { value: money(all.totals.refuel) })),
       ]),
-      due.length ? section(t("overview.due"), el("ul", { class: "reminders" }, due.map(reminderRow)),
+      due.length ? section(t("overview.due"), el("ul", { class: "reminders" }, due.map((item) => reminderRow(item, readOnly() ? undefined : addDue))),
         el("button", { type: "button", class: "ghost", onclick: () => go("reminders") }, t("overview.allReminders"))) : null,
       section(t("overview.year"), [costChart(year.buckets, year.step), el("div", { class: "tiles compact" }, [
         infoTile("cost", t("tile.cost"), money(year.cost)),
@@ -1732,12 +1732,25 @@
     return wrap;
   }
 
-  // The form of an event: a new one has only its kind. A charge or a refuel
-  // counts the third of quantity, price and amount from the other two, and
-  // its station's last price is filled in for a new one.
-  // event: the saved one or {kind} for a new one; host: where the form goes
-  // instead of a dialog (the short form). A change by hand keeps a draft of
-  // the form for the car until the event is saved, deleted or the form is
+  function sameCategory(a, b) {
+    const fold = (text) => String(text || "").trim().replace(/\s+/g, " ").toLowerCase();
+    return fold(a) === fold(b);
+  }
+
+  // The latest event of a category, of any kind, that passes the test.
+  function latestOf(category, test = () => true) {
+    return state.events.filter((event) => sameCategory(event.category, category) && test(event))
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)))[0] || null;
+  }
+
+  // The form of an event: a new one has only its kind, and its category when
+  // it comes from a reminder. A charge or a refuel counts the third of
+  // quantity, price and amount from the other two, and its station's last
+  // price is filled in for a new one; the other kinds get the last amount of
+  // their category.
+  // event: the saved one or {kind, category} for a new one; host: where the
+  // form goes instead of a dialog (the short form). A change by hand keeps a
+  // draft of the form for the car until the event is saved, deleted or the form is
   // cancelled, so that a closed page, an ended session or another browser
   // loses nothing; what the form fills in itself (the place, the category
   // near it, the price) makes no draft.
@@ -1777,6 +1790,10 @@
       kept = state.drafts[draftName] || null;
     }
     if (kept && !kept.draft) kept = null;
+    // The form of a reminder does not take the draft of another category,
+    // and leaves it alone: there is one draft for each kind of new event.
+    const apart = Boolean(isNew && event.category && kept && !sameCategory(kept.draft.category, event.category));
+    if (apart) kept = null;
     if (kept) Object.assign(draft, kept.draft, { kind: draft.kind });
     // The id of a new event, made here and kept with its draft: sent again
     // after a lost network, it still goes in once, and its save removes the
@@ -1795,7 +1812,7 @@
     };
     // A file that waits for the network lives in this form only.
     const keep = () => {
-      if (readOnly() || !touched) return;
+      if (readOnly() || apart || !touched) return;
       store(draftKey, JSON.stringify({ at: nowLocal(), event: isNew ? draftId : "", draft: { ...draft, files: draft.files.filter((file) => !file.waiting) } }));
       clearTimeout(sendTimer);
       sendTimer = setTimeout(send, 1500);
@@ -1806,6 +1823,7 @@
       keep();
     };
     const forget = () => {
+      if (apart) return;
       clearTimeout(sendTimer);
       sendTimer = null;
       const had = touched || Boolean(state.drafts[draftName]);
@@ -1924,12 +1942,36 @@
       fields[target].value = draft[target];
       order = [target].concat(order.filter((key) => key !== target));
     };
-    let categoryTyped = Boolean(kept && kept.draft && kept.draft.category);
+    let categoryTyped = Boolean((kept && kept.draft && kept.draft.category) || (isNew && event.category));
+    // The amount of the last event of the category: filled in for a new one
+    // until the amount is changed by hand, and offered under the field.
+    let amountTyped = Boolean(kept);
+    const lastAmount = el("div", { class: "near" });
+    const drawLastAmount = () => {
+      if (!isNew || draft.kind === "refuel" || readOnly()) return;
+      const last = draft.category.trim() ? latestOf(draft.category, (item) => item.kind === draft.kind && item.amount != null) : null;
+      const amount = last ? String(round(last.amount, 2)) : "";
+      const put = () => {
+        draft.amount = amount;
+        fields.amount.value = amount;
+      };
+      if (!amountTyped) put();
+      fill(lastAmount, last ? [t("event.lastTime"), el("button", {
+        type: "button",
+        class: "chip",
+        onclick: () => {
+          amountTyped = true;
+          put();
+          changed();
+        },
+      }, money(last.amount) + " · " + dateText(last.date))] : []);
+    };
     const category = input("category", {
       type: "text",
       maxlength: "100",
       after: () => {
-        if (draft.kind !== "refuel" || !isNew) return;
+        if (!isNew) return;
+        if (draft.kind !== "refuel") return drawLastAmount();
         const last = stats.latest(state.events, "refuel", draft.category);
         if (last && last.price != null) {
           draft.price = String(last.price);
@@ -1938,6 +1980,8 @@
         }
       },
     });
+    fields.amount = input("amount", { type: "number", step: "0.01", min: "-100000000", max: "100000000", inputmode: "decimal", after: draft.kind === "refuel" ? recount : () => { amountTyped = true; } });
+    drawLastAmount();
     // The place of the event: the browser's location, on a click or by
     // itself for a new event once the site may ask. The categories used
     // near it come first in the list, and the nearest becomes the category
@@ -2043,7 +2087,6 @@
       fuelField.value = draft.fuel;
       drawUnits();
     });
-    fields.amount = input("amount", { type: "number", step: "0.01", min: "-100000000", max: "100000000", inputmode: "decimal", after: draft.kind === "refuel" ? recount : null });
     fields.price = input("price", { type: "number", step: "any", min: "0", inputmode: "decimal", after: recount });
     fields.quantity = input("quantity", { type: "number", step: "any", min: "0", inputmode: "decimal", after: recount });
     const fileList = el("ul", { class: "files" });
@@ -2185,6 +2228,7 @@
         el("label", {}, [priceLabel, fields.price]),
         el("label", {}, [t("event.total"), fields.amount]),
       ]) : el("label", {}, [t(draft.kind === "income" ? "event.received" : "event.amount"), fields.amount]),
+      refuel ? null : lastAmount,
       el("label", {}, [t("event.notes"), el("textarea", { rows: "3", maxlength: "5000", oninput: (inputEvent) => { draft.notes = inputEvent.target.value; } }, draft.notes)]),
       el("div", { class: "files-field" }, [
         el("span", { class: "label" }, t("event.files")),
@@ -2725,8 +2769,15 @@
     return [1, 2, 3, 4, 5, 6, 7].map((day) => new Date(Date.UTC(2026, 9, 18 + day, 12)).toLocaleDateString(language, { weekday: width || "long", timeZone: "UTC" }));
   }
 
-  function reminderRow(item) {
-    return el("li", { class: "reminder state-" + item.status.state }, el("button", { type: "button", class: "reminder-button", onclick: () => editReminder(item) }, [
+  // A press on what is due adds its event: of the kind of the last one of its
+  // category, or an expense when there was none.
+  function addDue(item) {
+    const last = latestOf(item.category);
+    editEvent({ kind: last ? last.kind : "expense", category: last ? last.category : item.category });
+  }
+
+  function reminderRow(item, open = editReminder) {
+    return el("li", { class: "reminder state-" + item.status.state }, el("button", { type: "button", class: "reminder-button", onclick: () => open(item) }, [
       stateBadge(item.status),
       el("span", { class: "reminder-title" }, [item.category, el("span", { class: "muted small" }, " · " + periodText(item))]),
       el("span", { class: "reminder-detail" }, reminderLine(item.status)),
@@ -2747,7 +2798,7 @@
       ]),
       section(t("nav.reminders"), [
         el("p", { class: "hint" }, t("reminders.hint")),
-        items.length ? el("ul", { class: "reminders" }, items.map(reminderRow)) : el("p", { class: "muted" }, t("reminders.none")),
+        items.length ? el("ul", { class: "reminders" }, items.map((item) => reminderRow(item))) : el("p", { class: "muted" }, t("reminders.none")),
       ]),
     ];
   }
