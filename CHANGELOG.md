@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.14.0
+
+### Added
+
+- A new service, expense or income is filled in with the amount of the last event of its category, as a refuel is with the last price of its station, until the amount is changed by hand; under the field stands that amount with its date, a press puts it back.
+
+### Changed
+
+- A press on a reminder under "Due" on the overview opens the form of a new event of its category, of the kind of the last one (an expense when there was none), instead of the settings of the reminder. Those open from the Reminders tab, as before, and for a reader of the car.
+
 ## v0.13.0
 
 ### Added
